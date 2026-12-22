@@ -15,3 +15,27 @@ variable "stage" {
   type        = string
   default     = "dev"
 }
+
+variable "upstash_redis_rest_url" {
+  description = "Upstash Redis REST URL"
+  type        = string
+  sensitive   = true
+}
+
+variable "upstash_redis_rest_token" {
+  description = "Upstash Redis REST Token"
+  type        = string
+  sensitive   = true
+}
+
+variable "jwt_secret" {
+  description = "HS256 secret for signing/verifying user JWTs"
+  type        = string
+  sensitive   = true
+}
+
+variable "enable_eval_hooks" {
+  description = "Enable POST /api/eval/setup endpoint"
+  type        = string
+  default     = "true"
+}
