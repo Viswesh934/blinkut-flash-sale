@@ -1,4 +1,4 @@
-import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { TransactionCanceledException } from '@aws-sdk/client-dynamodb';
 import { GetCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
 import type { APIGatewayProxyEventV2, APIGatewayProxyStructuredResultV2 } from 'aws-lambda';
@@ -6,6 +6,7 @@ import { ddb, requireEnv, TABLES } from '../shared/db.js';
 import type { BlinkutEvent } from '../shared/events.js';
 import { getCorrelationId, getHeader, jsonResponse } from '../shared/http.js';
 import { emitRedMetric, logError, logInfo } from '../shared/logger.js';
+import { verifyWebhookSignature } from '../shared/signature.js';
 
 interface WebhookBody {
   event_id?: string;
@@ -24,44 +25,6 @@ interface OrderRecord {
   status: 'PAYMENT_PENDING' | 'CONFIRMED' | 'FAILED';
 }
 
-const MAX_SIGNATURE_AGE_SECONDS = 300; // 5 minutes replay window
-
-function verifySignature(rawBody: string, signatureHeader: string | undefined, secret: string): boolean {
-  if (!signatureHeader) return false;
-
-  const parts = Object.fromEntries(
-    signatureHeader.split(',').map((pair) => {
-      const idx = pair.indexOf('=');
-      return idx > 0 ? [pair.slice(0, idx).trim(), pair.slice(idx + 1).trim()] : ['', ''];
-    })
-  );
-
-  const timestamp = parts['t'];
-  const providedSig = parts['v1'];
-  if (!timestamp || !providedSig) return false;
-
-  const tsNum = Number(timestamp);
-  if (!Number.isFinite(tsNum)) return false;
-
-  const nowSec = Math.floor(Date.now() / 1000);
-  if (Math.abs(nowSec - tsNum) > MAX_SIGNATURE_AGE_SECONDS) {
-    return false;
-  }
-
-  const expectedSig = createHmac('sha256', secret)
-    .update(`${timestamp}.${rawBody}`)
-    .digest('hex');
-
-  const providedBuf = Buffer.from(providedSig, 'hex');
-  const expectedBuf = Buffer.from(expectedSig, 'hex');
-
-  if (providedBuf.length !== expectedBuf.length || providedBuf.length === 0) {
-    return false;
-  }
-
-  return timingSafeEqual(providedBuf, expectedBuf);
-}
-
 export const handler = async (
   event: APIGatewayProxyEventV2
 ): Promise<APIGatewayProxyStructuredResultV2> => {
@@ -77,7 +40,7 @@ export const handler = async (
       : (event.body ?? '');
 
     const signature = getHeader(event, 'x-signature');
-    if (!verifySignature(rawBody, signature, secret)) {
+    if (!verifyWebhookSignature(rawBody, signature, secret)) {
       statusCode = 401;
       logError({ service: 'payment-webhook', correlation_id: correlationId }, 'Invalid webhook signature');
       return jsonResponse(401, { error: 'Invalid or expired signature' }, correlationId);
