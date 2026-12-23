@@ -146,7 +146,7 @@ resource "aws_lambda_function" "fn" {
   for_each         = local.all_functions
   function_name    = "blinkut-${var.stage}-${each.key}"
   role             = aws_iam_role.lambda_exec.arn
-  runtime          = "nodejs22.x"
+  runtime          = "nodejs24.x"
   handler          = "index.handler"
   filename         = data.archive_file.lambda_zip[each.key].output_path
   source_code_hash = data.archive_file.lambda_zip[each.key].output_base64sha256
