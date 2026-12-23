@@ -21,6 +21,11 @@ variable "jwt_secret" {
   sensitive = true
 }
 
+variable "payment_webhook_secret" {
+  type      = string
+  sensitive = true
+}
+
 variable "enable_eval_hooks" {
   type    = string
   default = "true"
@@ -33,6 +38,10 @@ variable "reservations_table_arn" { type = string }
 variable "outbox_table_name" { type = string }
 variable "outbox_table_arn" { type = string }
 variable "outbox_stream_arn" { type = string }
+variable "orders_table_name" { type = string }
+variable "orders_table_arn" { type = string }
+variable "idempotency_table_name" { type = string }
+variable "idempotency_table_arn" { type = string }
 variable "processed_events_table_name" { type = string }
 variable "processed_events_table_arn" { type = string }
 

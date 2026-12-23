@@ -28,6 +28,7 @@ $env:AWS_PROFILE = $envMap['AWS_PROFILE']
 $env:TF_VAR_upstash_redis_rest_url = $envMap['UPSTASH_REDIS_REST_URL']
 $env:TF_VAR_upstash_redis_rest_token = $envMap['UPSTASH_REDIS_REST_TOKEN']
 $env:TF_VAR_jwt_secret = $envMap['JWT_SECRET']
+$env:TF_VAR_payment_webhook_secret = $envMap['PAYMENT_WEBHOOK_SECRET']
 $env:TF_VAR_enable_eval_hooks = $envMap['ENABLE_EVAL_HOOKS']
 
 Push-Location (Join-Path $root 'infra')

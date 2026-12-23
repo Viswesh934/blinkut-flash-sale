@@ -30,6 +30,33 @@ locals {
         UPSTASH_REDIS_REST_TOKEN = var.upstash_redis_rest_token
       }
     }
+    checkout = {
+      route_key = "POST /api/checkout"
+      env = {
+        RESERVATIONS_TABLE = var.reservations_table_name
+        ORDERS_TABLE       = var.orders_table_name
+        IDEMPOTENCY_TABLE  = var.idempotency_table_name
+        OUTBOX_TABLE       = var.outbox_table_name
+        JWT_SECRET         = var.jwt_secret
+      }
+    }
+    order-get = {
+      route_key = "GET /api/orders/{id}"
+      env = {
+        ORDERS_TABLE = var.orders_table_name
+        JWT_SECRET   = var.jwt_secret
+      }
+    }
+    payment-webhook = {
+      route_key = "POST /api/payments/webhook"
+      env = {
+        INVENTORY_TABLE        = var.inventory_table_name
+        RESERVATIONS_TABLE     = var.reservations_table_name
+        ORDERS_TABLE           = var.orders_table_name
+        OUTBOX_TABLE           = var.outbox_table_name
+        PAYMENT_WEBHOOK_SECRET = var.payment_webhook_secret
+      }
+    }
   }
 
   async_functions = {
@@ -88,6 +115,8 @@ data "aws_iam_policy_document" "lambda_app" {
       "${var.inventory_table_arn}/index/*",
       var.reservations_table_arn,
       var.outbox_table_arn,
+      var.orders_table_arn,
+      var.idempotency_table_arn,
       var.processed_events_table_arn
     ]
   }
