@@ -30,10 +30,10 @@ await Promise.all(
       bundle: true,
       minify: true,
       platform: 'node',
-      target: 'node22',
+      target: 'node24',
       format: 'esm',
       outfile,
-      // AWS Lambda Node.js 22 runtime includes AWS SDK v3; keeping it external keeps zips ~15KB
+      // AWS Lambda Node.js 24 runtime includes AWS SDK v3; keeping it external keeps zips ~15KB
       external: ['@aws-sdk/*'],
       banner: {
         // Allows CJS-style require() shims inside ESM bundles if any dependency uses them
