@@ -14,6 +14,16 @@ interface WebhookBody {
   reason?: string;
 }
 
+interface OrderRecord {
+  order_id: string;
+  store_id: string;
+  product_id: string;
+  reservation_id: string;
+  user_id: string;
+  qty: number;
+  status: 'PAYMENT_PENDING' | 'CONFIRMED' | 'FAILED';
+}
+
 const MAX_SIGNATURE_AGE_SECONDS = 300; // 5 minutes replay window
 
 function verifySignature(rawBody: string, signatureHeader: string | undefined, secret: string): boolean {
@@ -87,7 +97,7 @@ export const handler = async (
       })
     );
 
-    const order = orderRes.Item;
+    const order = orderRes.Item as OrderRecord | undefined;
     if (!order) {
       statusCode = 404;
       return jsonResponse(404, { error: 'Order not found' }, correlationId);
@@ -106,11 +116,13 @@ export const handler = async (
     const isSuccess = normalizedStatus === 'SUCCEEDED';
     const nextOrderStatus = isSuccess ? 'CONFIRMED' : 'FAILED';
     const nextResStatus = isSuccess ? 'CONFIRMED' : 'RELEASED';
-    const storeId = String(order.store_id);
-    const productId = String(order.product_id);
-    const reservationId = String(order.reservation_id);
-    const userId = String(order.user_id);
-    const qty = Number(order.qty);
+    const {
+      store_id: storeId,
+      product_id: productId,
+      reservation_id: reservationId,
+      user_id: userId,
+      qty,
+    } = order;
     const pk = `STORE#${storeId}#PRODUCT#${productId}`;
     const groupId = `${storeId}#${productId}`;
     const nowMs = Date.now();
