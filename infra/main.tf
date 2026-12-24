@@ -37,3 +37,9 @@ module "compute" {
   catalog_queue_arn      = module.sqs.catalog_queue_arn
   notification_queue_arn = module.sqs.notification_queue_arn
 }
+
+module "observability" {
+  source     = "./modules/observability"
+  stage      = var.stage
+  aws_region = var.aws_region
+}
