@@ -73,6 +73,11 @@ locals {
         UPSTASH_REDIS_REST_TOKEN = var.upstash_redis_rest_token
       }
     }
+    notification-worker = {
+      env = {
+        PROCESSED_EVENTS_TABLE = var.processed_events_table_name
+      }
+    }
   }
 
   all_functions = merge(local.http_functions, local.async_functions)
@@ -145,7 +150,10 @@ data "aws_iam_policy_document" "lambda_app" {
       "sqs:DeleteMessage",
       "sqs:GetQueueAttributes"
     ]
-    resources = [var.catalog_queue_arn]
+    resources = [
+      var.catalog_queue_arn,
+      var.notification_queue_arn
+    ]
   }
 }
 
@@ -201,6 +209,13 @@ resource "aws_lambda_event_source_mapping" "outbox_stream" {
 resource "aws_lambda_event_source_mapping" "catalog_sqs" {
   event_source_arn        = var.catalog_queue_arn
   function_name           = aws_lambda_function.fn["catalog-consumer"].arn
+  batch_size              = 10
+  function_response_types = ["ReportBatchItemFailures"]
+}
+
+resource "aws_lambda_event_source_mapping" "notification_sqs" {
+  event_source_arn        = var.notification_queue_arn
+  function_name           = aws_lambda_function.fn["notification-worker"].arn
   batch_size              = 10
   function_response_types = ["ReportBatchItemFailures"]
 }

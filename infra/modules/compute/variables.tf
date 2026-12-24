@@ -47,3 +47,4 @@ variable "processed_events_table_arn" { type = string }
 
 variable "events_topic_arn" { type = string }
 variable "catalog_queue_arn" { type = string }
+variable "notification_queue_arn" { type = string }
