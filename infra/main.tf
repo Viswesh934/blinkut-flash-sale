@@ -33,6 +33,13 @@ module "compute" {
   processed_events_table_name = module.dynamodb.processed_events_table_name
   processed_events_table_arn  = module.dynamodb.processed_events_table_arn
 
-  events_topic_arn  = module.sqs.events_topic_arn
-  catalog_queue_arn = module.sqs.catalog_queue_arn
+  events_topic_arn       = module.sqs.events_topic_arn
+  catalog_queue_arn      = module.sqs.catalog_queue_arn
+  notification_queue_arn = module.sqs.notification_queue_arn
+}
+
+module "observability" {
+  source     = "./modules/observability"
+  stage      = var.stage
+  aws_region = var.aws_region
 }
