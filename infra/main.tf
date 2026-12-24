@@ -16,6 +16,7 @@ module "compute" {
   upstash_redis_rest_url   = var.upstash_redis_rest_url
   upstash_redis_rest_token = var.upstash_redis_rest_token
   jwt_secret               = var.jwt_secret
+  payment_webhook_secret   = var.payment_webhook_secret
   enable_eval_hooks        = var.enable_eval_hooks
 
   inventory_table_name        = module.dynamodb.inventory_table_name
@@ -25,6 +26,10 @@ module "compute" {
   outbox_table_name           = module.dynamodb.outbox_table_name
   outbox_table_arn            = module.dynamodb.outbox_table_arn
   outbox_stream_arn           = module.dynamodb.outbox_stream_arn
+  orders_table_name           = module.dynamodb.orders_table_name
+  orders_table_arn            = module.dynamodb.orders_table_arn
+  idempotency_table_name      = module.dynamodb.idempotency_table_name
+  idempotency_table_arn       = module.dynamodb.idempotency_table_arn
   processed_events_table_name = module.dynamodb.processed_events_table_name
   processed_events_table_arn  = module.dynamodb.processed_events_table_arn
 

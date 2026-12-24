@@ -8,6 +8,7 @@ import type { BlinkutEvent } from '../shared/events.js';
 import { getCorrelationId, getHeader, jsonResponse } from '../shared/http.js';
 import { emitRedMetric, logError, logInfo } from '../shared/logger.js';
 import { getRedis } from '../shared/redis.js';
+import { checkSpikeGuard } from '../shared/spike-guard.js';
 
 interface ReserveBody {
   store_id: string;
@@ -42,16 +43,27 @@ export const handler = async (
       return jsonResponse(400, { error: 'Invalid reservation request' }, correlationId);
     }
 
-    // Fast-path sold-out short-circuit so sold-out traffic doesn't hammer DynamoDB
+    // Single-roundtrip Upstash guard: sold-out (409), per-user rate limit & waiting room (429)
     const redis = getRedis();
-    if (redis) {
-      const isSoldOut = await redis
-        .get<string>(`soldout:${body.store_id}:${body.product_id}`)
-        .catch(() => null);
-      if (isSoldOut === '1') {
+    const guard = await checkSpikeGuard(redis, user.sub, body.store_id, body.product_id);
+    if (!guard.allowed) {
+      if (guard.reason === 'sold_out') {
         statusCode = 409;
         return jsonResponse(409, { error: 'Sold out' }, correlationId);
       }
+      statusCode = 429;
+      return jsonResponse(
+        429,
+        {
+          error:
+            guard.reason === 'waiting_room'
+              ? 'High demand — waiting room active, please retry'
+              : 'Rate limit exceeded, please retry',
+          retry_after: guard.retryAfterSec ?? 1,
+        },
+        correlationId,
+        { 'Retry-After': String(guard.retryAfterSec ?? 1) }
+      );
     }
 
     const pk = `STORE#${body.store_id}#PRODUCT#${body.product_id}`;

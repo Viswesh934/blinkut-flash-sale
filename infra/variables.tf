@@ -34,6 +34,12 @@ variable "jwt_secret" {
   sensitive   = true
 }
 
+variable "payment_webhook_secret" {
+  description = "HMAC-SHA256 secret for verifying payment webhooks"
+  type        = string
+  sensitive   = true
+}
+
 variable "enable_eval_hooks" {
   description = "Enable POST /api/eval/setup endpoint"
   type        = string
