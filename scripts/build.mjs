@@ -33,6 +33,7 @@ await Promise.all(
       target: 'node24',
       format: 'esm',
       outfile,
+      loader: { '.yaml': 'text' },
       // AWS Lambda Node.js 24 runtime includes AWS SDK v3; keeping it external keeps zips ~15KB
       external: ['@aws-sdk/*'],
       banner: {

@@ -71,6 +71,10 @@ locals {
         UPSTASH_REDIS_REST_TOKEN = var.upstash_redis_rest_token
       }
     }
+    api-docs = {
+      route_key = "GET /docs"
+      env       = {}
+    }
   }
 
   async_functions = {
@@ -259,6 +263,12 @@ resource "aws_apigatewayv2_route" "http_route" {
   api_id    = aws_apigatewayv2_api.http.id
   route_key = each.value.route_key
   target    = "integrations/${aws_apigatewayv2_integration.http_lambda[each.key].id}"
+}
+
+resource "aws_apigatewayv2_route" "openapi_yaml" {
+  api_id    = aws_apigatewayv2_api.http.id
+  route_key = "GET /openapi.yaml"
+  target    = "integrations/${aws_apigatewayv2_integration.http_lambda["api-docs"].id}"
 }
 
 resource "aws_lambda_permission" "apigw_invoke" {
