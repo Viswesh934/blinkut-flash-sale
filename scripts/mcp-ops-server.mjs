@@ -11,8 +11,11 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 
-const REGION = process.env.AWS_REGION ?? 'ap-south-1';
-const STAGE = process.env.STAGE ?? 'dev';
+const REGION = process.env.AWS_REGION;
+const STAGE = process.env.STAGE;
+if (!REGION || !STAGE) {
+  throw new Error('Missing required environment variables: AWS_REGION, STAGE');
+}
 
 const SERVICES = [
   'eval-setup',

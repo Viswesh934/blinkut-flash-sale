@@ -10,10 +10,16 @@ import {
 } from '@aws-sdk/client-sqs';
 import { createHmac, randomUUID } from 'node:crypto';
 
-const BASE_URL = process.env.BASE_URL ?? 'https://38245cua7l.execute-api.ap-south-1.amazonaws.com';
-const REGION = process.env.AWS_REGION ?? 'ap-south-1';
-const STAGE = process.env.STAGE ?? 'dev';
-const WEBHOOK_SECRET = process.env.PAYMENT_WEBHOOK_SECRET ?? 'whsec_aiopen_r2_test';
+function requireEnv(name) {
+  const value = process.env[name];
+  if (!value) throw new Error(`Missing required environment variable: ${name}`);
+  return value;
+}
+
+const BASE_URL = requireEnv('BASE_URL');
+const REGION = requireEnv('AWS_REGION');
+const STAGE = requireEnv('STAGE');
+const WEBHOOK_SECRET = requireEnv('PAYMENT_WEBHOOK_SECRET');
 
 const lambda = new LambdaClient({ region: REGION });
 const sqs = new SQSClient({ region: REGION });

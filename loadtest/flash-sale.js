@@ -2,7 +2,10 @@ import http from 'k6/http';
 import { check } from 'k6';
 import { Counter } from 'k6/metrics';
 
-const BASE_URL = __ENV.BASE_URL || 'https://38245cua7l.execute-api.ap-south-1.amazonaws.com';
+const BASE_URL = __ENV.BASE_URL;
+if (!BASE_URL) {
+  throw new Error('Missing required env var: BASE_URL (pass -e BASE_URL=https://...)');
+}
 const STORE_ID = __ENV.STORE_ID || 'store_loadtest';
 const PRODUCT_ID = __ENV.PRODUCT_ID || 'prod_loadtest';
 const STOCK = Number(__ENV.STOCK || '50');
