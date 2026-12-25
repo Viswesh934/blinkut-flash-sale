@@ -2,11 +2,20 @@ openapi: 3.1.0
 info:
   title: Blinkut Flash Sale API
   version: 1.0.0
-  description: Zero-oversell flash-sale inventory, checkout saga, and CQRS catalog APIs.
+  description: |
+    Zero-oversell flash-sale inventory, checkout saga, and CQRS catalog APIs.
+
+    ### Quick Start (Try It Out in 60 Seconds)
+    1. **Seed stock & get a token:** Open `POST /api/eval/setup` → **Try it out** → **Execute** (pre-filled with `store_indiranagar` / `prod_bonus`). Copy `users[0].token`.
+    2. **Authorize:** Click the **Authorize** button (top right) and paste the copied token (without the word `Bearer `).
+    3. **Browse CQRS catalog:** Try `GET /api/stores/{storeId}/products` (pre-filled with `store_indiranagar`).
+    4. **Reserve stock:** Try `POST /api/cart/reserve` (pre-filled) and copy `reservation_id`.
+    5. **Start checkout saga:** Try `POST /api/checkout` with your `reservation_id` and any `Idempotency-Key`, then inspect `GET /api/orders/{id}`.
+    6. **Bonus (no auth needed):** Try `GET /api/stores/{storeId}/nearest-available` or `GET /api/analytics/restock-suggestions`.
 
 servers:
-  - url: https://{apiId}.execute-api.ap-south-1.amazonaws.com
-    description: AWS API Gateway HTTP API
+  - url: /
+    description: Current deployment
 
 components:
   securitySchemes:
@@ -22,7 +31,8 @@ components:
       required: false
       schema:
         type: string
-      description: Optional request correlation ID propagated across services and logs.
+        example: corr_demo_001
+      description: Optional request correlation ID propagated across services and logs (auto-generated if omitted).
 
 paths:
   /api/eval/setup:
@@ -43,6 +53,11 @@ paths:
                   type: integer
                   minimum: 1
                   description: Number of test users/tokens to generate (or array of user IDs)
+            example:
+              store_id: store_indiranagar
+              product_id: prod_bonus
+              stock: 10
+              users: 2
       responses:
         "200":
           description: Seeded stock and generated Bearer tokens
@@ -70,7 +85,9 @@ paths:
         - name: storeId
           in: path
           required: true
-          schema: { type: string }
+          schema:
+            type: string
+            example: store_indiranagar
         - $ref: "#/components/parameters/CorrelationId"
       responses:
         "200":
@@ -111,6 +128,10 @@ paths:
                 store_id: { type: string }
                 product_id: { type: string }
                 qty: { type: integer, minimum: 1 }
+            example:
+              store_id: store_indiranagar
+              product_id: prod_bonus
+              qty: 1
       responses:
         "200":
           description: Reservation created
@@ -142,7 +163,9 @@ paths:
         - name: Idempotency-Key
           in: header
           required: true
-          schema: { type: string }
+          schema:
+            type: string
+            example: demo-idem-key-1
         - $ref: "#/components/parameters/CorrelationId"
       requestBody:
         required: true
@@ -153,6 +176,8 @@ paths:
               required: [reservation_id]
               properties:
                 reservation_id: { type: string }
+            example:
+              reservation_id: res_paste_from_reserve_response
       responses:
         "200":
           description: Order created or replayed from idempotency store
@@ -170,11 +195,16 @@ paths:
   /api/payments/webhook:
     post:
       summary: Signed payment provider webhook (HMAC-SHA256)
+      description: |
+        Requires `X-Signature: t=<unix_seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<raw_body>")>`.
+        Timestamps older than 5 minutes are rejected with `401`.
       parameters:
         - name: X-Signature
           in: header
           required: true
-          schema: { type: string }
+          schema:
+            type: string
+            example: t=1766660000,v1=hex_hmac_sha256_here
           description: 'Format: t=<unix_seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<raw_body>")>'
       requestBody:
         required: true
@@ -182,12 +212,15 @@ paths:
           application/json:
             schema:
               type: object
-              required: [event_id, order_id, status]
+              required: [order_id, status]
               properties:
                 event_id: { type: string }
                 order_id: { type: string }
                 status: { type: string, enum: [SUCCEEDED, FAILED] }
                 reason: { type: string }
+            example:
+              order_id: ord_paste_from_checkout_response
+              status: SUCCEEDED
       responses:
         "200":
           description: Webhook processed idempotently
@@ -203,7 +236,9 @@ paths:
         - name: id
           in: path
           required: true
-          schema: { type: string }
+          schema:
+            type: string
+            example: ord_paste_from_checkout_response
       responses:
         "200":
           description: Order details
@@ -220,3 +255,37 @@ paths:
                     enum: [PAYMENT_PENDING, CONFIRMED, FAILED]
         "404":
           description: Order not found
+
+  /api/stores/{storeId}/nearest-available:
+    get:
+      summary: Bonus — find the nearest dark store with stock using Upstash Redis Geo
+      parameters:
+        - name: storeId
+          in: path
+          required: true
+          schema:
+            type: string
+            example: store_indiranagar
+        - name: product_id
+          in: query
+          required: true
+          schema:
+            type: string
+            example: prod_bonus
+      responses:
+        "200":
+          description: Nearest available dark store and sorted alternatives
+
+  /api/analytics/restock-suggestions:
+    get:
+      summary: Bonus — restock suggestions from 5-minute rolling sales velocity
+      parameters:
+        - name: store_id
+          in: query
+          required: false
+          schema:
+            type: string
+            example: store_koramangala
+      responses:
+        "200":
+          description: Ranked restock suggestions with burn rate and stockout ETA

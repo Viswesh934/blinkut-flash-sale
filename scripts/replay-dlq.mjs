@@ -23,7 +23,11 @@ if (target !== 'catalog' && target !== 'notification') {
   process.exit(1);
 }
 
-const sqs = new SQSClient({ region: process.env.AWS_REGION ?? 'ap-south-1' });
+if (!process.env.AWS_REGION) {
+  console.error('Missing required environment variable: AWS_REGION');
+  process.exit(1);
+}
+const sqs = new SQSClient({ region: process.env.AWS_REGION });
 const dlqName = `blinkut-${stage}-${target}-dlq.fifo`;
 const mainName = `blinkut-${stage}-${target}.fifo`;
 
