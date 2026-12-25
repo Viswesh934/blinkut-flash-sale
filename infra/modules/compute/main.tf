@@ -57,6 +57,20 @@ locals {
         PAYMENT_WEBHOOK_SECRET = var.payment_webhook_secret
       }
     }
+    bonus-nearest-store = {
+      route_key = "GET /api/stores/{storeId}/nearest-available"
+      env = {
+        UPSTASH_REDIS_REST_URL   = var.upstash_redis_rest_url
+        UPSTASH_REDIS_REST_TOKEN = var.upstash_redis_rest_token
+      }
+    }
+    bonus-restock = {
+      route_key = "GET /api/analytics/restock-suggestions"
+      env = {
+        UPSTASH_REDIS_REST_URL   = var.upstash_redis_rest_url
+        UPSTASH_REDIS_REST_TOKEN = var.upstash_redis_rest_token
+      }
+    }
   }
 
   async_functions = {

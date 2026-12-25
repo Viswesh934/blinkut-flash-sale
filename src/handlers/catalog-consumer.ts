@@ -106,6 +106,15 @@ export const handler = async (event: SQSEvent): Promise<SQSBatchResponse> => {
         await redis.del(soldOutKey);
       }
 
+      // Bonus: track 5-minute rolling demand velocity for restock suggestions
+      if (evt.event_type === 'InventoryReserved' || evt.event_type === 'InventoryConfirmed') {
+        const velKey = `velocity:${store_id}:${product_id}`;
+        const pipe = redis.pipeline();
+        pipe.incrby(velKey, evt.payload.qty);
+        pipe.expire(velKey, 300);
+        await pipe.exec();
+      }
+
       logInfo(
         { service: 'catalog-consumer', correlation_id: correlationId },
         'Updated CQRS catalog read model',
