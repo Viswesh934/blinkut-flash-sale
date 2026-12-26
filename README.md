@@ -2,37 +2,78 @@
 
 Serverless, event-driven flash-sale backend built on **AWS Lambda (Node.js 24 / TypeScript)**, **Terraform**, **Amazon DynamoDB**, **SNS/SQS FIFO + DLQ**, and **Upstash Redis**.
 
----
-
-## Architecture
-
-```text
-API Gateway (HTTP API)
- ├── POST /api/eval/setup                      ──► eval-setup Lambda        ──► DynamoDB (inventory + outbox)
- ├── GET  /api/stores/{storeId}/products       ──► catalog-read Lambda      ──► Upstash Redis (CQRS) / DDB fallback
- ├── POST /api/cart/reserve                    ──► inventory-reserve Lambda ──► Upstash Lua Token Bucket ──► DDB TransactWriteItems
- ├── POST /api/checkout                        ──► checkout Lambda          ──► DDB (idempotency + orders + reservations + outbox)
- ├── POST /api/payments/webhook                ──► payment-webhook Lambda   ──► HMAC-SHA256 ──► DDB Confirm / Compensate Release
- ├── GET  /api/orders/{id}                     ──► order-get Lambda         ──► DynamoDB (orders)
- ├── GET  /api/stores/{storeId}/nearest-available ► bonus-nearest-store     ──► Upstash Geo (GEOADD / GEOSEARCH)
- └── GET  /api/analytics/restock-suggestions   ──► bonus-restock            ──► Upstash rolling 5-min velocity
-
-Event Backbone (Zero Dual Writes + Failure Isolation)
- DynamoDB outbox (Streams: NEW_IMAGE)
-   └──► outbox-relay Lambda ──► SNS FIFO (MessageGroupId = store_id#product_id)
-                                   ├──► catalog.fifo      (+ DLQ) ──► catalog-consumer Lambda     ──► Upstash Redis CQRS + velocity
-                                   └──► notification.fifo (+ DLQ) ──► notification-worker Lambda  ──► Structured alerts (idempotent)
-```
-
+- **Architecture, Data Model & Honest Trade-Offs (SVG diagram):** [ARCHITECTURE.md](ARCHITECTURE.md)
 - **OpenAPI 3.1 Spec:** [docs/openapi.yaml](docs/openapi.yaml)
 - **Event Schemas:** [docs/events.md](docs/events.md)
-- **Full Plan:** [docs/ARCHITECTURE_AND_PLAN.md](docs/ARCHITECTURE_AND_PLAN.md)
+
+---
+
+## Feature Status
+
+| Requirement | Status | Implementation |
+|---|---|---|
+| **M1** Services, OpenAPI & Event Schemas | ✅ Live | `docs/openapi.yaml`, `docs/events.md`, live `/docs` & `/openapi.yaml`, `jose` HS256 JWT |
+| **M2** Zero-Oversell Inventory + TTL | ✅ Live | `TransactWriteItems` (`available >= qty`), `reservations` TTL, `OVERSELL COUNT: 0` |
+| **M3** Checkout Saga & Idempotency | ✅ Live | `Idempotency-Key`, HMAC-SHA256 `X-Signature` webhook, atomic confirm / release compensation |
+| **M4** Outbox & Event-Driven CQRS | ✅ Live | `outbox` DynamoDB Streams → SNS FIFO → `catalog.fifo` / `notification.fifo`, idempotent consumers |
+| **M5** Spike Protection & Caching | ✅ Live | Single-roundtrip Upstash Lua Token Bucket (`409` / `429 Retry-After`), DynamoDB catalog fallback |
+| **M6** Load Test (`k6`) | ✅ Verified | `loadtest/flash-sale.js` — `586.0 req/s`, `p95: 161.4 ms`, `0.00%` 5xx, **0 oversell** |
+| **M7** Observability & AI Ops MCP | ✅ Live | Structured JSON logs (`correlation_id`), EMF RED dashboard, `scripts/mcp-ops-server.mjs` |
+| **G1** Chaos Test | ✅ Verified | `scripts/chaos-test.mjs` — disabled `notification-worker` mid-flow & verified full recovery |
+| **G2** DLQ + Replay Tool | ✅ Verified | `scripts/replay-dlq.mjs` — `--dry-run` inspect & `Send → Delete` redrive |
+| **Bonus (+30)** Nearest Store & Restock | ✅ Live | Upstash Geo (`GEOSEARCH`) & rolling 5-min sales velocity suggestions |
+
+---
+
+## Setup & Deployment
+
+1. **Prerequisites:** Node.js `v22+`, Terraform `v1.10+`, AWS CLI (SSO or IAM profile), and an Upstash Redis database.
+2. **Environment config:** Copy [.env.example](.env.example) → `.env` and fill in:
+   ```env
+   AWS_PROFILE=blinkut
+   AWS_REGION=<your-region>
+   STAGE=dev
+   UPSTASH_REDIS_REST_URL=<upstash-rest-url>
+   UPSTASH_REDIS_REST_TOKEN=<upstash-rest-token>
+   ENABLE_EVAL_HOOKS=true
+   PAYMENT_WEBHOOK_SECRET=<webhook-secret>
+   JWT_SECRET=<jwt-secret>
+   ```
+   *(All handlers and scripts fail fast if required environment variables are missing—no hardcoded secret fallbacks.)*
+3. **Install, build & deploy:**
+   ```powershell
+   npm install
+   npm run typecheck
+   npm run build
+   .\scripts\tf.ps1 init
+   .\scripts\tf.ps1 apply
+   ```
+4. **Live Swagger UI:** Open `<api_base_url>/docs` (spec served at `<api_base_url>/openapi.yaml`).
+
+---
+
+## Test Logins (Bearer JWT Tokens)
+
+There are no hardcoded passwords. Generate test user JWTs dynamically via the evaluator setup hook:
+```http
+POST /api/eval/setup
+Content-Type: application/json
+
+{
+  "store_id": "store_indiranagar",
+  "product_id": "prod_bonus",
+  "stock": 10,
+  "users": 2
+}
+```
+Response returns `{"users": [{"id": "eval_user_1", "token": "<JWT>"}, ...]}`.
+In Swagger UI (`/docs`), click **Authorize** and paste `<JWT>` (without the `Bearer ` prefix).
 
 ---
 
 ## Verification Evidence
 
-### M6 Load Test (`k6` against live AWS deployment)
+### M6 Load Test (`k6` against live AWS)
 ```text
 Hot Product:     store_loadtest / prod_loadtest
 Seeded Stock:    50
@@ -45,65 +86,34 @@ Latency p95:     161.4 ms
 429 Load Shed:   1
 OVERSELL COUNT:  0  ✅ PASS
 ```
-Reproduce with:
 ```powershell
 k6 run -e BASE_URL=<api_base_url> loadtest/flash-sale.js
 ```
 
-### G1 Chaos Test (Consumer Kill & Recovery)
+### G1 Chaos Test & G2 DLQ Replay
 ```powershell
-$env:AWS_PROFILE = "blinkut"
-$env:AWS_REGION = "<region>"
-$env:STAGE = "dev"
-$env:BASE_URL = "<api_base_url>"
-$env:PAYMENT_WEBHOOK_SECRET = "<secret>"
+# Chaos test (disables/re-enables notification-worker mid-flow)
 node scripts/chaos-test.mjs
-```
-Verified: disabling `notification-worker`'s SQS trigger mid-flow left `catalog-read` and `checkout` (`CONFIRMED`) completely unaffected; re-enabling it delivered the buffered `ORDER_CONFIRMED` event cleanly with zero loss.
 
-### G2 DLQ Replay Tool
-```powershell
+# DLQ inspect & replay
 node scripts/replay-dlq.mjs --queue notification --stage dev --dry-run
 node scripts/replay-dlq.mjs --queue notification --stage dev --max 10
 ```
-Uses `Send` → `Delete` ordering (never loses a message mid-replay), preserves `MessageGroupId`, and appends `:replay:<timestamp>` to `MessageDeduplicationId` to bypass SQS FIFO's 5-minute dedup window.
 
-### M7 Observability & AI Ops MCP Server
-- Structured JSON logs with `correlation_id` across all Lambdas.
-- CloudWatch EMF RED metrics (`Requests`, `Errors`, `Throttles`, `p95 LatencyMs`) under `Blinkut/FlashSale`.
-- Terraform-managed CloudWatch Dashboard: `blinkut-dev-flash-sale`.
-- Stdio MCP server ([scripts/mcp-ops-server.mjs](scripts/mcp-ops-server.mjs)) exposing `query_logs`, `get_red_metrics`, and `diagnose_spike`.
-
----
-
-## Deploying with Terraform
-
-1. Copy `.env.example` → `.env` and fill in `AWS_PROFILE`, `AWS_REGION`, `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `JWT_SECRET`, `PAYMENT_WEBHOOK_SECRET`, and `ENABLE_EVAL_HOOKS`.
-2. Build & deploy:
-```powershell
-npm install
-npm run typecheck
-npm run build
-.\scripts\tf.ps1 init
-.\scripts\tf.ps1 apply
-```
+### M7 AI Ops MCP Server
+Runs over `stdio` ([scripts/mcp-ops-server.mjs](scripts/mcp-ops-server.mjs)) exposing:
+- `query_logs` — CloudWatch Logs Insights filtered by `service`, `level`, or `correlation_id`
+- `get_red_metrics` — `Requests`, `Errors`, `Throttles`, `p95 LatencyMs`
+- `diagnose_spike` — correlates metric spikes with `ERROR` logs and `correlation_id`s
 
 ---
 
-## Evaluation Walkthrough Notes
+## AI Usage Log
 
-1. **Consistency Model:**
-   - **Strong consistency** on `Inventory` and `Checkout` (DynamoDB conditional `TransactWriteItems`).
-   - **Eventual consistency** (~1–3s) on `Catalog CQRS` (Upstash Redis updated via Streams → SNS FIFO → SQS FIFO). Even if the UI lags slightly, `POST /api/cart/reserve` rejects sold-out items with `409`.
-2. **Hardest Concurrency Race & Fix:**
-   - Multiple buyers hammering the last unit of one `(store_id, product_id)` simultaneously.
-   - Solved by combining an atomic single-roundtrip **Upstash Lua Token Bucket** (sold-out short-circuit + per-user rate limit + waiting room) with DynamoDB **`TransactWriteItems`** (`ConditionExpression: attribute_exists(pk) AND available >= :qty`) and bounded jittered retries on `TransactionConflict`.
-3. **Why DynamoDB Streams + SNS FIFO + SQS FIFO + DLQ:**
-   - **No dual writes:** state + `outbox` commit atomically.
-   - **Failure isolation:** SNS FIFO fans out to separate per-service SQS FIFO queues (`catalog.fifo`, `notification.fifo`).
-   - **Per-product ordering:** `MessageGroupId = store_id#product_id` with High-Throughput FIFO (`perMessageGroupId`).
-   - **Poison message isolation:** `ReportBatchItemFailures` + per-queue DLQ + replay tool.
-4. **What Breaks First at 10x Scale & Evolution:**
-   - Single hot DynamoDB partition key (`STORE#s#PRODUCT#p` caps around ~1,000 WCU/sec) → shard hot inventory across N buckets (e.g. `PRODUCT#p#SHARD#0..9`) or move hot reservation decrements into Redis Lua with async DB reconciliation.
-   - `bonus-restock` uses `redis.keys('catalog:store:*')` → replace with a Redis `SET` registry (`catalog:stores`) or pre-aggregated stream counter.
-   - Add CloudWatch Alarms (`DLQ depth > 0`, `Errors > 1%`) and server-side SQS `StartMessageMoveTask` for bulk DLQ redrive.
+This repository was built iteratively at a learning-first pace with AI assistance (Antigravity) governed by [AGENTS.md](AGENTS.md):
+- **Day 0 (Planning & Setup):** Designed Serverless + Terraform + DynamoDB + SNS/SQS FIFO + Upstash architecture, configured isolated AWS SSO profile, verified Upstash connectivity, and initialized repo hygiene.
+- **Day 1 (Core & CQRS):** Wrote Terraform modules (`dynamodb`, `sqs`, `compute`), `eval-setup`, `inventory-reserve`, `outbox-relay`, `catalog-consumer`, and `catalog-read`; verified zero oversell and <3s CQRS cache sync live.
+- **Day 2 (Saga & Spike Guard):** Upgraded Lambdas to `nodejs24.x` (`hashicorp/aws v6.75.0`), implemented `checkout`, `order-get`, HMAC-verified `payment-webhook`, and refactored rate limiting into an atomic Upstash Lua Token Bucket. Raised AWS Lambda concurrency quota from `10` → `1000`.
+- **Day 3 (Worker, DLQ & AI Ops):** Deployed `notification-worker` (verified draining buffered Day 2 events), `scripts/replay-dlq.mjs`, CloudWatch RED dashboard, and the CloudWatch AI Ops MCP server.
+- **Day 4 (Load Test, Chaos, Bonus & Hardening):** Ran `k6` (`0` oversell, `586 req/s`), ran G1 chaos test, shipped live Redis Geo nearest-store & velocity restock bonus endpoints, removed hardcoded script fallbacks, and deployed live Swagger UI at `/docs`.
+- **Human Review & Direction:** Chose Terraform over Serverless Framework, caught secret/env fallback anti-patterns, switched JWT signing to `jose`, extracted shared HMAC utilities, pushed for atomic Token Bucket over fixed window, and requested the explicit trade-offs review.
